@@ -1,6 +1,7 @@
 // Heads-up display: compact translucent quest card with parcel timer/integrity,
-// minimap, compass, purse, and the shop / contract-board / journal / finale overlays.
-import { CONTRACT_KINDS, HIDDEN_PLACES, LANDMARKS, UPGRADES, WORLD_H, WORLD_W } from './config.js';
+// minimap, compass, purse, and the shop / contract-board / journal / achievements
+// (V) / finale overlays.
+import { ACHIEVEMENTS, CONTRACT_KINDS, HIDDEN_PLACES, LANDMARKS, PET, UPGRADES, WORLD_H, WORLD_W, achievementProgress } from './config.js';
 import { roundRect } from './render.js';
 import { T } from './world.js';
 
@@ -175,7 +176,7 @@ function drawStatusBar(ctx, view, state) {
   panel(ctx, view.w - 486, view.h - 64, 472, 50);
   ctx.fillStyle = '#fff7e0'; ctx.font = '13px Georgia, serif';
   ctx.fillText('WASD walk · Shift sprint · E cart/deliver · F talk · click to walk', view.w - 468, view.h - 40);
-  ctx.fillText('B shop · C contracts · J journal · M map · Space hop · N sound', view.w - 468, view.h - 21);
+  ctx.fillText('B shop · C contracts · J journal · V achievements · M map · N sound', view.w - 468, view.h - 21);
 }
 
 function drawBanner(ctx, view, state) {
@@ -241,7 +242,7 @@ export function drawOverlay(ctx, view, state, rank) {
     ctx.fillText('✦ Courier Journal', view.w / 2, y + 48);
     ctx.fillStyle = '#fff7e0'; ctx.font = '17px Georgia, serif';
     const lines = [
-      `Rank: ${rank.title} (${rank.points} points)`,
+      `Rank: ${rank.title} (${rank.points} points) · achievements ${state.achievements.size}/12 (V) · ${PET.name} the fox at your heels`,
       `Chapter ${Math.min(8, state.questIndex + 1)}/8 · deliveries ${state.deliveries} · reputation ${state.reputation}`,
       `Ratings:  S ×${state.ratings.S}   A ×${state.ratings.A}   B ×${state.ratings.B}   C ×${state.ratings.C}`,
       `Coins ${state.coins} · stars ${state.starsCollected}/60 · places discovered ${state.discovered.size}/20`,
@@ -254,6 +255,37 @@ export function drawOverlay(ctx, view, state, rank) {
       'Esc to close · progress saves automatically',
     ];
     lines.forEach((line, i) => ctx.fillText(line, view.w / 2, y + 92 + i * 27));
+  } else if (state.overlay === 'achievements') {
+    ctx.fillStyle = '#ffd95e'; ctx.font = 'bold 30px Georgia, serif';
+    ctx.fillText(`🏆 Courier Achievements — ${state.achievements.size}/12`, view.w / 2, y + 46);
+    ctx.fillStyle = '#fff7e0'; ctx.font = '14.5px Georgia, serif';
+    ctx.fillText(`${PET.name} the fox believes in you · press V, Esc or click ✕ to close`, view.w / 2, y + 72);
+    ctx.font = 'bold 20px Georgia, serif'; ctx.fillStyle = '#ffb3a0';
+    ctx.fillText('✕', x + w - 30, y + 42);
+    ACHIEVEMENTS.forEach((a, i) => {
+      const col = i % 2, row = Math.floor(i / 2);
+      const cx = x + 30 + col * ((w - 60) / 2), cy = y + 90 + row * 58;
+      const cw = (w - 60) / 2 - 10;
+      const done = state.achievements.has(a.id);
+      const [cur, target] = achievementProgress(a.id, state);
+      ctx.fillStyle = done ? 'rgba(255,217,94,0.20)' : 'rgba(255,255,255,0.06)';
+      roundRect(ctx, cx, cy, cw, 50, 10); ctx.fill();
+      if (done) { ctx.strokeStyle = 'rgba(255,217,94,0.75)'; ctx.lineWidth = 1.6; ctx.stroke(); }
+      ctx.textAlign = 'left';
+      ctx.font = '24px Georgia, serif'; ctx.fillStyle = done ? '#ffd95e' : 'rgba(216,230,208,0.55)';
+      ctx.fillText(a.icon, cx + 14, cy + 35);
+      ctx.font = 'bold 15.5px Georgia, serif';
+      ctx.fillStyle = done ? '#fff7e0' : 'rgba(255,247,224,0.72)';
+      ctx.fillText(a.name, cx + 50, cy + 23);
+      ctx.font = '12.5px Georgia, serif'; ctx.fillStyle = '#d8e6d0';
+      ctx.fillText(a.desc, cx + 50, cy + 41);
+      ctx.textAlign = 'right'; ctx.font = 'bold 14px Georgia, serif';
+      ctx.fillStyle = done ? '#7ed957' : '#ffe9b0';
+      ctx.fillText(done ? '✓' : `${cur}/${target}`, cx + cw - 12, cy + 23);
+      ctx.textAlign = 'center';
+    });
+    ctx.fillStyle = '#d8e6d0'; ctx.font = '13.5px Georgia, serif';
+    ctx.fillText('Every badge is earned in real play — deliveries, discovery, kindness.', view.w / 2, y + h - 18);
   } else if (state.overlay === 'finale') {
     ctx.fillStyle = '#ffd95e'; ctx.font = 'bold 38px Georgia, serif';
     ctx.fillText('✦ The Ember Festival Begins!', view.w / 2, y + 62);
@@ -294,9 +326,10 @@ export function drawTitle(ctx, view, state) {
     '✦ 8 landmarks + 12 hidden places to discover',
     '✦ 8-chapter story + endless contract board (timed · fragile · heavy · scenic)',
     '✦ coin shop with 6 upgrades · S/A/B/C delivery ratings · courier ranks',
+    '♥ Miso the fox companion · 12 achievements (V) · festival lanterns & fireworks',
     '≋ dynamic weather & day/night · pony cart · A* routes · parchment map with fog',
   ];
-  specs.forEach((s, i) => ctx.fillText(s, view.w / 2, view.h * 0.42 + i * 30));
+  specs.forEach((s, i) => ctx.fillText(s, view.w / 2, view.h * 0.405 + i * 29));
   const pulse = 1 + Math.sin(state.time * 3) * 0.03;
   ctx.save(); ctx.translate(view.w / 2, view.h * 0.68); ctx.scale(pulse, pulse);
   ctx.fillStyle = '#e4572e'; roundRect(ctx, -190, -32, 380, 64, 32); ctx.fill();
@@ -304,5 +337,5 @@ export function drawTitle(ctx, view, state) {
   ctx.fillText('Press Enter or click to start', 0, 8);
   ctx.restore();
   ctx.font = '15px Georgia, serif'; ctx.fillStyle = '#d8e6d0';
-  ctx.fillText('WASD walk · E cart & deliver · B shop · C contracts · J journal · M map · F talk · Shift sprint', view.w / 2, view.h * 0.68 + 72);
+  ctx.fillText('WASD walk · E cart & deliver · B shop · C contracts · J journal · V achievements · M map · F talk', view.w / 2, view.h * 0.68 + 72);
 }

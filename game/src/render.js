@@ -1,7 +1,8 @@
 // Isometric renderer: zoomed camera, textured terrain, 8 landmarks, 12 hidden places,
-// character and pony cart, NPCs, wildlife, particles, rain/fog weather, day/night
-// lighting with lantern glow, and the fog-of-war parchment map.
-import { HIDDEN_PLACES, LANDMARKS, TILE_H, TILE_W, WORLD_H, WORLD_W, ZOOM } from './config.js';
+// character and pony cart, Miso the fox companion, NPCs, wildlife, particles, festival
+// lantern strings and fireworks, rain/fog weather, day/night lighting with lantern
+// glow, and the fog-of-war parchment map.
+import { FESTIVAL, HIDDEN_PLACES, LANDMARKS, PET, TILE_H, TILE_W, WORLD_H, WORLD_W, ZOOM } from './config.js';
 import { T } from './world.js';
 
 const TILE_COLORS = {
@@ -98,7 +99,13 @@ export function drawWorld(ctx, view, state) {
       drawables.push({ d: s.x + s.y, fn: () => drawStar(ctx, world, s, ox, oy, time) });
     }
   }
+  for (const lm of LANDMARKS) {
+    if (Math.abs(lm.x - player.x) < range + 6 && Math.abs(lm.y - player.y) < range + 6) {
+      drawables.push({ d: lm.x + lm.y + 0.55, fn: () => drawLanternStrings(ctx, world, lm, ox, oy, time, state) });
+    }
+  }
   for (const a of animals) drawables.push({ d: a.x + a.y, fn: () => drawAnimal(ctx, world, a, ox, oy, time) });
+  if (state.pet) drawables.push({ d: state.pet.x + state.pet.y + 0.15, fn: () => drawPet(ctx, world, state.pet, ox, oy, time) });
   for (const n of npcs) drawables.push({ d: n.x + n.y, fn: () => drawNpc(ctx, world, n, ox, oy, time) });
   drawables.push({ d: player.x + player.y + 0.2, fn: () => drawPlayer(ctx, world, player, ox, oy, time) });
   for (const h of HIDDEN_PLACES) {
@@ -111,6 +118,7 @@ export function drawWorld(ctx, view, state) {
   }
   drawables.sort((a, b) => a.d - b.d).forEach((d) => d.fn());
   drawParticles(ctx, world, state, ox, oy);
+  drawFireworks(ctx, world, state, ox, oy);
   ctx.restore();
   drawWeather(ctx, view, state);
   if (dayF < 0.75) {
@@ -606,7 +614,129 @@ function drawParticles(ctx, world, state, ox, oy) {
     const gp = groundPoint(world, p.x, p.y, ox, oy, 10 + p.t * 16);
     ctx.save(); ctx.globalAlpha = Math.max(0, 1 - p.t / p.life);
     ctx.fillStyle = p.color;
-    ctx.beginPath(); ctx.arc(gp.x, gp.y, p.r, 0, 6.29); ctx.fill();
+    if (p.shape === 'heart') {
+      ctx.font = `${p.r + p.t * 5}px Georgia, serif`; ctx.textAlign = 'center';
+      ctx.fillText('♥', gp.x, gp.y - 14);
+    } else {
+      ctx.beginPath(); ctx.arc(gp.x, gp.y, p.r, 0, 6.29); ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+// Miso the fox: orange coat, white-tipped wagging tail, pointy ears, name plate.
+function drawPet(ctx, world, pet, ox, oy, time) {
+  const p = groundPoint(world, pet.x, pet.y, ox, oy);
+  const hop = pet.moving ? Math.abs(Math.sin(pet.phase)) * 5 : Math.sin(time * 2.4) * 1.2;
+  const y = p.y - hop;
+  ctx.fillStyle = 'rgba(40,70,35,0.28)';
+  ctx.beginPath(); ctx.ellipse(p.x, p.y + 3, 15, 5.5, 0, 0, 6.29); ctx.fill();
+  const wag = Math.sin(time * (pet.moving ? 9 : 5)) * 6;
+  // Big bushy tail with a white tip, sweeping behind.
+  ctx.fillStyle = '#d96f26';
+  ctx.beginPath();
+  ctx.moveTo(p.x - 12, y - 13);
+  ctx.quadraticCurveTo(p.x - 34, y - 20 + wag, p.x - 38, y - 6 + wag);
+  ctx.quadraticCurveTo(p.x - 26, y + 1, p.x - 11, y - 5);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#fff7e0';
+  ctx.beginPath(); ctx.ellipse(p.x - 35, y - 8 + wag, 7, 5.4, -0.5, 0, 6.29); ctx.fill();
+  // Legs trot when following.
+  ctx.strokeStyle = '#8a4a1d'; ctx.lineWidth = 3.6; ctx.lineCap = 'round';
+  const trot = pet.moving ? Math.sin(pet.phase) * 6 : 0;
+  for (const [dx, ph] of [[-9, 0], [-4, 3.1], [7, 3.1], [12, 0]]) {
+    ctx.beginPath(); ctx.moveTo(p.x + dx, y - 9);
+    ctx.lineTo(p.x + dx + Math.sin(pet.phase + ph) * (pet.moving ? 4.5 : 0), y + 2); ctx.stroke();
+  }
+  void trot;
+  // Body, white chest, head with ears and snout.
+  ctx.fillStyle = '#e07f2e';
+  ctx.beginPath(); ctx.ellipse(p.x, y - 14, 17, 10.5, 0, 0, 6.29); ctx.fill();
+  ctx.fillStyle = '#fff1dc';
+  ctx.beginPath(); ctx.ellipse(p.x + 7, y - 10, 10, 6.4, 0, 0, 6.29); ctx.fill();
+  ctx.fillStyle = '#e07f2e';
+  ctx.beginPath(); ctx.arc(p.x + 17, y - 23, 9.5, 0, 6.29); ctx.fill();
+  for (const dx of [11, 21]) {
+    ctx.beginPath(); ctx.moveTo(p.x + dx - 4, y - 29); ctx.lineTo(p.x + dx, y - 42);
+    ctx.lineTo(p.x + dx + 4.6, y - 29); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#7a3b12';
+    ctx.beginPath(); ctx.moveTo(p.x + dx - 1.8, y - 31); ctx.lineTo(p.x + dx, y - 38);
+    ctx.lineTo(p.x + dx + 2, y - 31); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#e07f2e';
+  }
+  ctx.fillStyle = '#fff1dc';
+  ctx.beginPath(); ctx.ellipse(p.x + 24, y - 19, 6.4, 4.4, 0.3, 0, 6.29); ctx.fill();
+  ctx.fillStyle = '#263238';
+  ctx.beginPath(); ctx.arc(p.x + 29.5, y - 20.5, 2, 0, 6.29); ctx.fill();
+  ctx.beginPath(); ctx.arc(p.x + 19, y - 25, 1.7, 0, 6.29); ctx.fill();
+  // Little courier scarf to match the player.
+  ctx.fillStyle = '#2a9d8f'; ctx.fillRect(p.x + 8, y - 18, 13, 5);
+  ctx.beginPath(); ctx.moveTo(p.x + 9, y - 13); ctx.lineTo(p.x + 3 - wag * 0.4, y - 4);
+  ctx.lineTo(p.x + 13, y - 12); ctx.closePath(); ctx.fill();
+  ctx.font = '600 11px Georgia, serif'; ctx.textAlign = 'center';
+  const label = `♥ ${PET.name}`;
+  const w = ctx.measureText(label).width + 14;
+  ctx.fillStyle = 'rgba(122,59,18,0.72)';
+  roundRect(ctx, p.x - w / 2, y - 64, w, 18, 9); ctx.fill();
+  ctx.fillStyle = '#ffe9d6'; ctx.fillText(label, p.x, y - 51);
+}
+
+// Festival lantern strings strung over every landmark, glowing at dusk.
+function drawLanternStrings(ctx, world, lm, ox, oy, time, state) {
+  const p = groundPoint(world, lm.x + 0.5, lm.y + 0.5, ox, oy);
+  const colors = ['#e4572e', '#ffd95e', '#ef6f9c', '#2a9d8f', '#b8a9e8'];
+  const glow = state.dayFactor < 0.78;
+  for (let sIdx = 0; sIdx < FESTIVAL.stringsPerLandmark; sIdx++) {
+    const half = sIdx === 0 ? 104 : 76;
+    const topY = p.y - (sIdx === 0 ? 132 : 92);
+    const sag = sIdx === 0 ? 30 : 22;
+    ctx.strokeStyle = 'rgba(70,44,24,0.75)'; ctx.lineWidth = 2;
+    for (const side of [-1, 1]) {
+      ctx.beginPath(); ctx.moveTo(p.x + side * half, topY);
+      ctx.lineTo(p.x + side * half, p.y + 2); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(90,60,35,0.8)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(p.x - half, topY);
+    ctx.quadraticCurveTo(p.x, topY + sag * 2, p.x + half, topY); ctx.stroke();
+    for (let i = 0; i < FESTIVAL.lanternsPerString; i++) {
+      const t = (i + 0.5) / FESTIVAL.lanternsPerString;
+      const lx = p.x - half + t * half * 2;
+      const ly = topY + Math.sin(t * Math.PI) * sag + Math.sin(time * 2.2 + i * 1.3 + sIdx * 2) * 2.2;
+      const c = colors[(i + sIdx * 2) % colors.length];
+      if (glow) {
+        const g = ctx.createRadialGradient(lx, ly + 9, 2, lx, ly + 9, 26);
+        g.addColorStop(0, 'rgba(255,205,110,0.5)'); g.addColorStop(1, 'rgba(255,205,110,0)');
+        ctx.fillStyle = g; ctx.fillRect(lx - 26, ly - 17, 52, 52);
+      }
+      ctx.strokeStyle = 'rgba(90,60,35,0.8)'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(lx, ly - 3); ctx.lineTo(lx, ly + 2); ctx.stroke();
+      ctx.fillStyle = c;
+      ctx.beginPath(); ctx.ellipse(lx, ly + 10, 7.6, 9.4, 0, 0, 6.29); ctx.fill();
+      ctx.strokeStyle = 'rgba(122,59,18,0.55)'; ctx.lineWidth = 1;
+      for (const k of [-0.55, 0, 0.55]) {
+        ctx.beginPath(); ctx.ellipse(lx, ly + 10, Math.max(1.4, 7.6 * Math.abs(k) + 1.2), 9.4, 0, 0, 6.29); ctx.stroke();
+      }
+      ctx.fillStyle = '#7a3b12';
+      ctx.fillRect(lx - 3.4, ly + 0.4, 6.8, 2.6); ctx.fillRect(lx - 3.4, ly + 18, 6.8, 2.6);
+      ctx.strokeStyle = c; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(lx, ly + 20.6); ctx.lineTo(lx, ly + 27); ctx.stroke();
+    }
+  }
+}
+
+// Dusk fireworks: capped sparks with gravity and trails over the rooftops.
+function drawFireworks(ctx, world, state, ox, oy) {
+  for (const f of state.fireworks || []) {
+    const gp = groundPoint(world, f.x, f.y, ox, oy, f.z);
+    ctx.save(); ctx.globalAlpha = Math.max(0, 1 - f.t / f.life);
+    const glow = ctx.createRadialGradient(gp.x, gp.y, 1, gp.x, gp.y, 13);
+    glow.addColorStop(0, 'rgba(255,240,190,0.55)'); glow.addColorStop(1, 'rgba(255,240,190,0)');
+    ctx.fillStyle = glow; ctx.fillRect(gp.x - 13, gp.y - 13, 26, 26);
+    ctx.strokeStyle = f.color; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(gp.x, gp.y);
+    ctx.lineTo(gp.x - f.vx * 30, gp.y + f.vz * 0.1 + 4); ctx.stroke();
+    ctx.fillStyle = '#fff7e0';
+    ctx.beginPath(); ctx.arc(gp.x, gp.y, f.r, 0, 6.29); ctx.fill();
     ctx.restore();
   }
 }

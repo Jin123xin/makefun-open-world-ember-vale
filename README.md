@@ -19,7 +19,10 @@ ratings. Between chapters, pick side work from the contract board (choose 1 of
 satchel, star magnet, ember lantern, trail boots, weather cloak), discover
 12 hidden places off the road, recover lost parcels, talk to valley folk who
 remember your progress, and climb from Apprentice Courier to Legend of the
-Ember Road — through rain, fog, firefly dusk and the festival finale.
+Ember Road — through rain, fog, firefly dusk and the festival finale. Miso the
+fox companion trots at your heels everywhere (hearts included), 12 achievements
+track your deliveries, contracts, discovery and kindness (press V), and festival
+lantern strings glow over every landmark while fireworks bloom at dusk.
 
 ## Play
 
@@ -29,7 +32,7 @@ Serve `game/` with any static server and open `game/index.html`, or run
 - WASD / arrow keys or click: walk (isometric) · Shift: sprint · Space: hop
 - E: mount / leave the pony cart, and deliver at a landmark
 - B: shop (post office / market) · C: contract board (any landmark) · J: journal
-- F: talk · M: parchment map · N: sound on/off · R: erase save
+- V: achievements panel · F: talk · M: parchment map · N: sound on/off · R: erase save
 - Progress saves automatically in localStorage
 
 ## Layout
@@ -37,8 +40,8 @@ Serve `game/` with any static server and open `game/index.html`, or run
 - `game/` — the playable game (plain ES modules, canvas, synthesized sound)
 - `game/src/world.js` — deterministic valley generation and A* courier routes
 - `game/src/render.js` — isometric renderer, landmarks, character and cart
-- `game/src/hud.js` — quest card, minimap, shop / contract / journal / finale overlays
-- `game/src/main.js` — story, contracts, economy, discovery, weather, ranks, saving
+- `game/src/hud.js` — quest card, minimap, shop / contract / journal / achievements / finale overlays
+- `game/src/main.js` — story, contracts, economy, discovery, weather, ranks, fox companion, achievements, fireworks, saving
 - `main.ts` — hands the game and screenshots in with the make.fun dossier
 - `screenshots/` — real renders of the game
 

@@ -4,7 +4,8 @@
 // shop with 6 upgrades, 12 hidden places to discover, landmark discovery with
 // parchment-map fog, dynamic weather (clear / rain / fog), roadside lost-parcel
 // events, courier ranks, stage-aware NPC dialogue and localStorage saving.
-import { CONTRACT_ITEMS, DAY_SECONDS, HIDDEN_PLACES, LANDMARKS, NPC_NAMES, NPC_STAGE_LINES, QUESTS, RANKS, UPGRADES, ZOOM } from './config.js';
+// v3 adds Miso the fox companion, 12 achievements (V), festival lanterns and fireworks.
+import { ACHIEVEMENTS, CONTRACT_ITEMS, DAY_SECONDS, FESTIVAL, HIDDEN_PLACES, LANDMARKS, NPC_NAMES, NPC_STAGE_LINES, PET, QUESTS, RANKS, UPGRADES, ZOOM, achievementProgress } from './config.js';
 import { drawFullMap, drawWorld, elevationAt, iso } from './render.js';
 import { drawHud, drawOverlay, drawTitle } from './hud.js';
 import { createInput } from './input.js';
@@ -32,6 +33,10 @@ const state = {
   ratings: { S: 0, A: 0, B: 0, C: 0 }, parcel: { t: 0, limit: 0, integrity: 100 },
   weather: { kind: 'clear', t: 50 }, lostParcel: null, lostTimer: 35,
   particles: [], talkedTo: new Set(), finaleGrade: null, resetArm: 0,
+  // v3: fox companion, achievements, festival fireworks (hard-capped).
+  pet: { x: 31.8, y: 61.4, moving: false, phase: 0, heartT: 2.4 },
+  achievements: new Set(), contractsDone: 0, lostFound: 0,
+  fireworks: [], fireworkT: 0.5,
 };
 const rng = makeRng(seed ^ 0x9e3779b9);
 const npcColors = ['#2a9d8f', '#7d5ba6', '#e9c46a', '#457b9d', '#b56576', '#588157', '#bc6c25', '#6d6875'];
@@ -84,6 +89,21 @@ function burst(x, y, color, n = 14) {
   });
 }
 
+// Unlock any achievement whose real condition now holds; toast + sparkle once.
+function checkAchievements() {
+  for (const a of ACHIEVEMENTS) {
+    if (state.achievements.has(a.id)) continue;
+    const [cur, target] = achievementProgress(a.id, state);
+    if (cur >= target) {
+      state.achievements.add(a.id);
+      burst(state.player.x, state.player.y, '#ef6f9c', 18);
+      playStar();
+      showToast(`🏆 Achievement unlocked: ${a.name} — ${state.achievements.size}/12 (V)`);
+      save();
+    }
+  }
+}
+
 function save() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
@@ -91,6 +111,8 @@ function save() {
       taken: state.world.stars.map((s, i) => (s.taken ? i : -1)).filter((i) => i >= 0),
       upgrades: state.upgrades, discovered: [...state.discovered],
       reputation: state.reputation, deliveries: state.deliveries, ratings: state.ratings,
+      achievements: [...state.achievements], contractsDone: state.contractsDone,
+      lostFound: state.lostFound, talkedTo: [...state.talkedTo],
     }));
   } catch { /* private mode: play on without saving */ }
 }
@@ -104,6 +126,14 @@ function load() {
     state.upgrades = d.upgrades || {}; state.discovered = new Set(d.discovered || ['post']);
     state.reputation = d.reputation | 0; state.deliveries = d.deliveries | 0;
     state.ratings = d.ratings || state.ratings;
+    state.achievements = new Set(d.achievements || []);
+    state.contractsDone = d.contractsDone | 0; state.lostFound = d.lostFound | 0;
+    state.talkedTo = new Set(d.talkedTo || []);
+    // Silently credit achievements an older save already earned (no toast storm).
+    for (const a of ACHIEVEMENTS) {
+      const [cur, target] = achievementProgress(a.id, state);
+      if (cur >= target) state.achievements.add(a.id);
+    }
     refreshQuest(); refreshRoute();
   } catch { /* corrupted save: start fresh */ }
 }
@@ -145,6 +175,7 @@ function deliver(job, isContract) {
   const score = (job.kind === 'fragile' ? p.integrity : 100) + (p.t < p.limit ? 25 : 0);
   const grade = score >= 120 ? 'S' : score >= 100 ? 'A' : score >= 75 ? 'B' : 'C';
   state.ratings[grade] += 1; state.deliveries += 1; state.reputation += grade === 'S' ? 6 : 3;
+  if (isContract) state.contractsDone += 1;
   state.coins += pay + bonus;
   burst(state.player.x, state.player.y, '#ffd95e', 22);
   playDeliver();
@@ -155,13 +186,13 @@ function interact() {
   if (!state.started || state.overlay) return;
   if (state.contract && nearLandmark(state.contract.to)) {
     const done = state.contract; const r = deliver(done, true);
-    state.contract = null; refreshQuest(); refreshRoute(); save();
+    state.contract = null; refreshQuest(); refreshRoute(); save(); checkAchievements();
     showBanner(`${r.grade} rating! Contract delivered`, `+${r.pay} coins · ${done.item} · press C for more contracts`);
     return;
   }
   if (state.quest && nearLandmark(state.quest.to)) {
     const done = state.quest; const r = deliver(done, false);
-    state.questIndex += 1; refreshQuest(); refreshRoute(); save();
+    state.questIndex += 1; refreshQuest(); refreshRoute(); save(); checkAchievements();
     if (state.quest) {
       showBanner(`${r.grade} rating! Delivered: ${done.item}`, `+${r.pay} coins · next: ${state.quest.text}`);
     } else {
@@ -195,7 +226,7 @@ function talk() {
     line = `Psst — something glitters ${dir} of here. ${hidden.name}, they call it.`;
   }
   if (!state.talkedTo.has(best.name)) {
-    state.talkedTo.add(best.name); state.reputation += 1;
+    state.talkedTo.add(best.name); state.reputation += 1; checkAchievements();
     showToast(`${best.name}: “${line}” (+1 reputation)`);
   } else showToast(`${best.name}: “${line}”`);
 }
@@ -205,7 +236,7 @@ function buy(i) {
   if (!up) return;
   if (state.upgrades[up.id]) { showToast(`${up.name} already yours`); return; }
   if (state.coins < up.cost) { showToast(`Need ${up.cost} coins for ${up.name} — run contracts (C)`); return; }
-  state.coins -= up.cost; state.upgrades[up.id] = true; save(); playDeliver();
+  state.coins -= up.cost; state.upgrades[up.id] = true; save(); playDeliver(); checkAchievements();
   showToast(`Bought ${up.name}! ${up.desc}`);
 }
 
@@ -214,7 +245,7 @@ const input = createInput(canvas, {
     unlockAudio();
     if (!state.started && (k === 'enter' || k === ' ')) { startGame(); return; }
     if (state.overlay) {
-      if (k === 'escape' || k === 'enter' || k === ' ') state.overlay = null;
+      if (k === 'escape' || k === 'enter' || k === ' ' || k === 'v' || k === 'tab') state.overlay = null;
       else if (state.overlay === 'shop' && k >= '1' && k <= '6') buy(Number(k) - 1);
       else if (state.overlay === 'contracts' && k >= '1' && k <= '3') {
         const c = state.contractBoard[Number(k) - 1];
@@ -232,6 +263,7 @@ const input = createInput(canvas, {
     if (k === ' ') { state.player.hop = 1; playHop(); }
     if (k === 'n') showToast(toggleAudio() ? 'Sound on' : 'Sound off');
     if (k === 'j') state.overlay = 'journal';
+    if (k === 'v' || k === 'tab') state.overlay = 'achievements';
     if (k === 'b') {
       if (nearLandmark('post') || nearLandmark('market')) state.overlay = 'shop';
       else showToast('The shop is at Ember Post Office and Bramble Market (B)');
@@ -267,7 +299,7 @@ const input = createInput(canvas, {
 
 function startGame() {
   state.started = true;
-  showBanner('Eight parcels, one living valley', 'B shop · C contracts · J journal · M map — follow the dotted route');
+  showBanner('Eight parcels, one living valley', `Miso the fox trots with you · B shop · C contracts · V achievements · M map`);
 }
 
 function stepPlayer(dt) {
@@ -328,7 +360,7 @@ function stepPlayer(dt) {
       s.taken = true; state.starsCollected += 1; state.coins += 5; playStar();
       burst(s.x, s.y, '#ffd95e', 8);
       showToast(`Fallen star gathered · ${state.starsCollected}/60 · +5 coins`);
-      save();
+      save(); checkAchievements();
     }
   }
   state.routeTimer -= dt;
@@ -346,7 +378,7 @@ function stepWorld(dt) {
       state.coins += coins; state.reputation += 2;
       burst(place.x + 0.5, place.y + 0.5, '#b8a9e8', 18);
       showBanner(`Discovered: ${place.name}`, `+${coins} coins · ${state.discovered.size}/20 places found · J journal`);
-      playStar(); save();
+      playStar(); save(); checkAchievements();
     }
   }
   // Weather fronts roll over the vale.
@@ -371,10 +403,10 @@ function stepWorld(dt) {
     state.lostTimer = 60 + rng() * 40;
   }
   if (state.lostParcel && Math.hypot(state.lostParcel.x - state.player.x, state.lostParcel.y - state.player.y) < 1.6) {
-    state.lostParcel = null; state.coins += 30; state.reputation += 2;
+    state.lostParcel = null; state.coins += 30; state.reputation += 2; state.lostFound += 1;
     burst(state.player.x, state.player.y, '#7ed957', 16);
     showBanner('Lost parcel recovered!', '+30 coins · +2 reputation · the vale thanks you');
-    playDeliver(); save();
+    playDeliver(); save(); checkAchievements();
   }
   for (const p of state.particles) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; }
   state.particles = state.particles.filter((p) => p.t < p.life).slice(-140);
@@ -418,6 +450,56 @@ function stepActors(dt) {
   }
 }
 
+// Miso follows at a trot: smooth approach, settle radius, teleport only if left far behind.
+function stepPet(dt) {
+  const pet = state.pet, p = state.player;
+  const dx = p.x - pet.x, dy = p.y - pet.y, d = Math.hypot(dx, dy);
+  if (d > 15) { pet.x = p.x - 1.6; pet.y = p.y + 1.2; }
+  else if (d > 1.7) {
+    const speed = Math.min(7.4, 1.6 + d * 1.9);
+    const nx = pet.x + dx / d * speed * dt, ny = pet.y + dy / d * speed * dt;
+    if (walkable(state.world, nx, ny, false)) { pet.x = nx; pet.y = ny; }
+    else { pet.x += dx / d * speed * dt * 0.6; pet.y += dy / d * speed * dt * 0.6; }
+    pet.moving = true;
+  } else pet.moving = false;
+  pet.phase += dt * (pet.moving ? 11 : 3);
+  pet.heartT -= dt;
+  if (pet.heartT <= 0) {
+    pet.heartT = 2.8 + rng() * 2.6;
+    if (d < 5) state.particles.push({
+      x: pet.x, y: pet.y, vx: 0, vy: 0, life: 1.5, t: 0,
+      color: '#ef6f9c', r: 13, shape: 'heart',
+    });
+  }
+}
+
+// Festival fireworks over the rooftops at dusk/night, hard-capped particle count.
+function stepFireworks(dt) {
+  state.fireworkT -= dt;
+  if (state.dayFactor < 0.68 && state.fireworkT <= 0) {
+    state.fireworkT = 1.7 + rng() * 1.6;
+    const cx = state.player.x + (rng() - 0.5) * 26;
+    const cy = state.player.y - 4 - rng() * 8;
+    const color = ['#ffd95e', '#ef6f9c', '#7fd1e8', '#b8a9e8', '#7ed957'][Math.floor(rng() * 5)];
+    for (let i = 0; i < 26; i++) {
+      const a = i / 26 * Math.PI * 2, sp = 26 + rng() * 22;
+      state.fireworks.push({
+        x: cx, y: cy, z: 150 + rng() * 50,
+        vx: Math.cos(a) * sp * 0.028, vy: Math.sin(a) * sp * 0.014, vz: Math.sin(a) * sp * 0.55,
+        t: 0, life: 1.5 + rng() * 0.5, color, r: 2.6,
+      });
+    }
+    if (state.fireworks.length > FESTIVAL.fireworkCap) {
+      state.fireworks.splice(0, state.fireworks.length - FESTIVAL.fireworkCap);
+    }
+  }
+  for (const f of state.fireworks) {
+    f.t += dt; f.x += f.vx * dt * 8; f.y += f.vy * dt * 8;
+    f.z += f.vz * dt; f.vz -= 42 * dt;
+  }
+  state.fireworks = state.fireworks.filter((f) => f.t < f.life);
+}
+
 function viewSize() { return { w: canvas.clientWidth, h: canvas.clientHeight }; }
 function resize() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -438,10 +520,12 @@ function frame(now) {
   if (state.started && !state.mapOpen && !state.overlay) {
     stepPlayer(dt);
     stepActors(dt);
+    stepPet(dt);
     stepWorld(dt);
     state.dayPhase = (state.dayPhase + dt / DAY_SECONDS) % 1;
   }
   state.dayFactor = 0.35 + 0.65 * Math.max(0, Math.sin(state.dayPhase * Math.PI));
+  if (state.started) stepFireworks(dt);
   if (state.banner) {
     state.banner.t += dt;
     if (state.banner.t > state.banner.life) state.banner = null;

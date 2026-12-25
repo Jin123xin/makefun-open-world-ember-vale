@@ -1,5 +1,6 @@
 // Ember Vale Courier — open-world postal RPG: shared constants for the valley, its
-// 8 landmarks, 12 hidden places, 8-chapter story, contract board, shop upgrades and ranks.
+// 8 landmarks, 12 hidden places, 8-chapter story, contract board, shop upgrades,
+// courier ranks, the fox companion Miso, 12 achievements and the festival lanterns.
 export const WORLD_W = 110;
 export const WORLD_H = 110;
 export const TILE_W = 64;
@@ -89,6 +90,49 @@ export const CONTRACT_ITEMS = [
   'a sack of river pearls', 'a wedding cake, three tiers', 'a bag of glowing seeds',
   'a brass telescope', 'a quilt stitched with maps', 'a jar of bottled thunder',
 ];
+
+// v3: Miso the fox companion trots after the courier everywhere (hearts included).
+export const PET = { name: 'Miso', species: 'fox' };
+
+// v3 festival dressing: lantern strings over every landmark, capped fireworks at dusk.
+export const FESTIVAL = { lanternsPerString: 9, stringsPerLandmark: 2, fireworkCap: 220 };
+
+// v3 achievements (V panel): every one is judged from real play state below.
+export const ACHIEVEMENTS = [
+  { id: 'first-delivery', icon: '✉', name: 'First Parcel', desc: 'Deliver your first parcel' },
+  { id: 's-rating', icon: '★', name: 'Flawless Run', desc: 'Earn an S delivery rating' },
+  { id: 'contract-pro', icon: '✦', name: 'Contract Pro', desc: 'Complete 3 contract-board jobs' },
+  { id: 'explorer', icon: '◎', name: 'Vale Explorer', desc: 'Discover 8 of the 20 places' },
+  { id: 'hidden-hunter', icon: '❀', name: 'Hidden Hunter', desc: 'Find 6 of the 12 hidden places' },
+  { id: 'all-places', icon: '♛', name: 'Every Corner Known', desc: 'Discover all 20 places' },
+  { id: 'star-gatherer', icon: '✧', name: 'Star Gatherer', desc: 'Gather 25 fallen stars' },
+  { id: 'well-equipped', icon: '⚒', name: 'Well Equipped', desc: 'Own 3 shop upgrades' },
+  { id: 'full-kit', icon: '♜', name: 'The Full Kit', desc: 'Own all 6 shop upgrades' },
+  { id: 'vale-friend', icon: '♥', name: 'Friend of the Vale', desc: 'Talk with 4 different valley folk' },
+  { id: 'kind-courier', icon: '❧', name: 'Kind Courier', desc: 'Recover 2 lost parcels' },
+  { id: 'festival-hero', icon: '♫', name: 'Festival Hero', desc: 'Finish the 8-chapter story' },
+];
+
+// [current, target] for an achievement, read straight from live game state.
+export function achievementProgress(id, s) {
+  const hidden = [...s.discovered].filter((d) => d.startsWith('h')).length;
+  const upgrades = Object.keys(s.upgrades || {}).filter((k) => s.upgrades[k]).length;
+  switch (id) {
+    case 'first-delivery': return [Math.min(1, s.deliveries), 1];
+    case 's-rating': return [Math.min(1, s.ratings.S), 1];
+    case 'contract-pro': return [Math.min(3, s.contractsDone || 0), 3];
+    case 'explorer': return [Math.min(8, s.discovered.size), 8];
+    case 'hidden-hunter': return [Math.min(6, hidden), 6];
+    case 'all-places': return [Math.min(20, s.discovered.size), 20];
+    case 'star-gatherer': return [Math.min(25, s.starsCollected), 25];
+    case 'well-equipped': return [Math.min(3, upgrades), 3];
+    case 'full-kit': return [Math.min(6, upgrades), 6];
+    case 'vale-friend': return [Math.min(4, s.talkedTo.size), 4];
+    case 'kind-courier': return [Math.min(2, s.lostFound || 0), 2];
+    case 'festival-hero': return [Math.min(8, s.questIndex), 8];
+    default: return [0, 1];
+  }
+}
 
 export const RANKS = [
   { at: 0, title: 'Apprentice Courier' }, { at: 60, title: 'Road Runner' },

@@ -3,7 +3,7 @@ export function createInput(canvas, hooks) {
   const keys = new Set();
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
-    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'tab'].includes(k)) e.preventDefault();
     if (!e.repeat) hooks.onKey(k);
     keys.add(k);
   });
