@@ -1,5 +1,7 @@
-// Isometric renderer: terrain, landmarks, character, cart, NPCs, weather and the full parchment map.
-import { LANDMARKS, TILE_H, TILE_W, WORLD_H, WORLD_W } from './config.js';
+// Isometric renderer: zoomed camera, textured terrain, 8 landmarks, 12 hidden places,
+// character and pony cart, NPCs, wildlife, particles, rain/fog weather, day/night
+// lighting with lantern glow, and the fog-of-war parchment map.
+import { HIDDEN_PLACES, LANDMARKS, TILE_H, TILE_W, WORLD_H, WORLD_W, ZOOM } from './config.js';
 import { T } from './world.js';
 
 const TILE_COLORS = {
@@ -35,6 +37,8 @@ export function drawWorld(ctx, view, state) {
   sky.addColorStop(1, dayF > 0.5 ? '#dff3e2' : '#7a5a7e');
   ctx.fillStyle = sky; ctx.fillRect(0, 0, view.w, view.h);
   drawSunAndClouds(ctx, view, state);
+  ctx.save();
+  ctx.translate(view.w / 2, view.h / 2); ctx.scale(ZOOM, ZOOM); ctx.translate(-view.w / 2, -view.h / 2);
   const cam = iso(player.x, player.y, elevationAt(world, player.x, player.y));
   const ox = view.w / 2 - cam.x, oy = view.h / 2 - cam.y + 30;
   const range = 26;
@@ -49,6 +53,18 @@ export function drawWorld(ctx, view, state) {
     if (cx < -80 || cx > view.w + 80 || cy < -80 || cy > view.h + 80) continue;
     const wobble = (t.type === T.WATER || t.type === T.DEEP) ? Math.sin(time * 2 + x * 0.7 + y) * 1.6 : 0;
     diamond(ctx, cx, cy + wobble, TILE_W + 2, TILE_H + 2, shade(TILE_COLORS[t.type], 0.92 + t.e * 0.22));
+    if (t.type === T.GRASS || t.type === T.MEADOW || t.type === T.SAND || t.type === T.FOREST) {
+      const hsh = ((x * 73856093) ^ (y * 19349663)) >>> 0;
+      ctx.fillStyle = t.type === T.SAND ? 'rgba(190,150,90,0.35)' : 'rgba(46,110,52,0.30)';
+      for (let i = 0; i < 3; i++) {
+        const dx = ((hsh >> (i * 5)) % 25) - 12, dy = ((hsh >> (i * 5 + 2)) % 11) - 5;
+        ctx.beginPath(); ctx.ellipse(cx + dx, cy + dy, 3.2, 1.5, 0, 0, 6.29); ctx.fill();
+      }
+    }
+    if ((t.type === T.WATER || t.type === T.DEEP) && ((x + y) % 4 === 0)) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(cx - 12, cy + wobble); ctx.quadraticCurveTo(cx, cy - 4 + wobble, cx + 12, cy + wobble); ctx.stroke();
+    }
     if (t.type === T.BRIDGE) drawBridgePlanks(ctx, cx, cy);
     if (t.type === T.ROAD && ((x + y) % 3 === 0)) diamond(ctx, cx, cy, 10, 5, 'rgba(120,84,50,0.35)');
   }
@@ -74,7 +90,7 @@ export function drawWorld(ctx, view, state) {
   }
   for (const lm of LANDMARKS) {
     if (Math.abs(lm.x - player.x) < range + 6 && Math.abs(lm.y - player.y) < range + 6) {
-      drawables.push({ d: lm.x + lm.y + 0.6, fn: () => drawLandmark(ctx, world, lm, ox, oy, time, questTarget === lm.id, view) });
+      drawables.push({ d: lm.x + lm.y + 0.6, fn: () => drawLandmark(ctx, world, lm, ox, oy, time, questTarget === lm.id, view, state) });
     }
   }
   for (const s of world.stars) {
@@ -85,12 +101,32 @@ export function drawWorld(ctx, view, state) {
   for (const a of animals) drawables.push({ d: a.x + a.y, fn: () => drawAnimal(ctx, world, a, ox, oy, time) });
   for (const n of npcs) drawables.push({ d: n.x + n.y, fn: () => drawNpc(ctx, world, n, ox, oy, time) });
   drawables.push({ d: player.x + player.y + 0.2, fn: () => drawPlayer(ctx, world, player, ox, oy, time) });
+  for (const h of HIDDEN_PLACES) {
+    if (Math.abs(h.x - player.x) < range && Math.abs(h.y - player.y) < range) {
+      drawables.push({ d: h.x + h.y + 0.3, fn: () => drawHiddenPlace(ctx, world, h, ox, oy, time, state.discovered.has(h.id)) });
+    }
+  }
+  if (state.lostParcel) {
+    drawables.push({ d: state.lostParcel.x + state.lostParcel.y + 0.4, fn: () => drawLostParcel(ctx, world, state, ox, oy, time) });
+  }
   drawables.sort((a, b) => a.d - b.d).forEach((d) => d.fn());
+  drawParticles(ctx, world, state, ox, oy);
+  ctx.restore();
   drawWeather(ctx, view, state);
   if (dayF < 0.75) {
-    ctx.fillStyle = `rgba(24,28,72,${(0.75 - dayF) * 0.5})`;
+    const lantern = state.upgrades && state.upgrades.lantern;
+    ctx.fillStyle = `rgba(24,28,72,${(0.75 - dayF) * (lantern ? 0.34 : 0.5)})`;
     ctx.fillRect(0, 0, view.w, view.h);
+    if (lantern) {
+      const glow = ctx.createRadialGradient(view.w / 2, view.h / 2, 30, view.w / 2, view.h / 2, 330);
+      glow.addColorStop(0, 'rgba(255,190,90,0.34)'); glow.addColorStop(1, 'rgba(255,190,90,0)');
+      ctx.fillStyle = glow; ctx.fillRect(0, 0, view.w, view.h);
+    }
   }
+  // Soft vignette for a storybook frame.
+  const vig = ctx.createRadialGradient(view.w / 2, view.h / 2, view.h * 0.42, view.w / 2, view.h / 2, view.h * 0.95);
+  vig.addColorStop(0, 'rgba(20,16,8,0)'); vig.addColorStop(1, 'rgba(20,16,8,0.30)');
+  ctx.fillStyle = vig; ctx.fillRect(0, 0, view.w, view.h);
 }
 
 function tileZ(t) {
@@ -187,13 +223,20 @@ function box(ctx, x, y, w, h, d, wall, roof) {
 
 function drawHouse(ctx, world, h, ox, oy, state) {
   const p = groundPoint(world, h.x + 0.5, h.y + 0.5, ox, oy);
+  // Chimney smoke curls over every village roof.
+  for (let i = 0; i < 3; i++) {
+    const ph = (state.time * 0.35 + (h.seed || 0) + i / 3) % 1;
+    ctx.fillStyle = `rgba(245,245,245,${0.5 * (1 - ph)})`;
+    ctx.beginPath();
+    ctx.arc(p.x + 13 + ph * 14, p.y - 52 - ph * 34, 4 + ph * 7, 0, 6.29); ctx.fill();
+  }
   box(ctx, p.x, p.y, 24, 20, 30, '#f3e2c2', h.roof);
   ctx.fillStyle = '#6d4c2f'; ctx.fillRect(p.x - 4, p.y - 16, 9, 17);
   ctx.fillStyle = state.dayFactor < 0.7 ? '#ffd95e' : '#bfe3ef';
   ctx.fillRect(p.x + 8, p.y - 24, 8, 8); ctx.fillRect(p.x - 17, p.y - 22, 7, 7);
 }
 
-function drawLandmark(ctx, world, lm, ox, oy, time, isTarget, view) {
+function drawLandmark(ctx, world, lm, ox, oy, time, isTarget, view, state) {
   const p = groundPoint(world, lm.x + 0.5, lm.y + 0.5, ox, oy);
   if (isTarget) {
     const beam = ctx.createLinearGradient(0, p.y - 230, 0, p.y);
@@ -290,7 +333,9 @@ function drawLandmark(ctx, world, lm, ox, oy, time, isTarget, view) {
     ctx.fillStyle = '#f2c14e';
     ctx.beginPath(); ctx.moveTo(p.x + 26, p.y - 104); ctx.lineTo(p.x + 48, p.y - 98 + Math.sin(time * 5) * 2); ctx.lineTo(p.x + 26, p.y - 91); ctx.closePath(); ctx.fill();
   }
-  // Name plate, clamped clear of the HUD panels in the corners.
+  // Name plate only for the target, discovered, or nearby landmarks (less clutter).
+  const nearPlayer = state && Math.hypot(lm.x - state.player.x, lm.y - state.player.y) < 20;
+  if (!isTarget && !nearPlayer && !(state && state.discovered.has(lm.id))) return;
   ctx.font = '600 13px Georgia, serif';
   const w = ctx.measureText(lm.name).width + 18;
   let plateX = p.x, plateY = p.y - 196;
@@ -389,6 +434,7 @@ function drawNpc(ctx, world, n, ox, oy, time) {
 
 function drawPlayer(ctx, world, player, ox, oy, time) {
   const p = groundPoint(world, player.x, player.y, ox, oy);
+  ctx.save(); ctx.translate(p.x, p.y); ctx.scale(1.16, 1.16); ctx.translate(-p.x, -p.y);
   if (player.inCart) {
     const bounce = player.moving ? Math.sin(time * 13) * 1.6 : 0;
     ctx.fillStyle = 'rgba(40,50,35,0.3)';
@@ -446,9 +492,30 @@ function drawPlayer(ctx, world, player, ox, oy, time) {
     ctx.fillStyle = '#c98a5a'; ctx.fillRect(p.x - 17, p.y - 40, 9, 15);
     ctx.strokeStyle = '#8a3b12'; ctx.lineWidth = 1.6; ctx.strokeRect(p.x - 17, p.y - 40, 9, 15);
   }
+  ctx.restore();
 }
 
 function drawWeather(ctx, view, state) {
+  if (state.weather && state.weather.kind === 'rain') {
+    ctx.strokeStyle = 'rgba(190,220,255,0.55)'; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i < 130; i++) {
+      const x = ((i * 137 + state.time * 260) % (view.w + 60)) - 30;
+      const y = ((i * 89 + state.time * 620) % (view.h + 40)) - 20;
+      ctx.moveTo(x, y); ctx.lineTo(x - 5, y + 17);
+    }
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(70,90,120,0.16)'; ctx.fillRect(0, 0, view.w, view.h);
+  }
+  if (state.weather && state.weather.kind === 'fog') {
+    for (let i = 0; i < 7; i++) {
+      const fx = ((i * 311 + state.time * 22) % (view.w + 420)) - 210;
+      const fy = 90 + (i % 4) * (view.h / 4.4);
+      const g = ctx.createRadialGradient(fx, fy, 10, fx, fy, 230);
+      g.addColorStop(0, 'rgba(235,240,245,0.34)'); g.addColorStop(1, 'rgba(235,240,245,0)');
+      ctx.fillStyle = g; ctx.fillRect(fx - 230, fy - 160, 460, 320);
+    }
+  }
   // Drifting petals and fireflies give the valley air.
   for (let i = 0; i < 46; i++) {
     const x = ((i * 173 + state.time * (14 + (i % 5) * 4)) % (view.w + 40)) - 20;
@@ -461,6 +528,86 @@ function drawWeather(ctx, view, state) {
       ctx.save(); ctx.translate(x, y); ctx.rotate(state.time + i);
       ctx.beginPath(); ctx.ellipse(0, 0, 4.4, 2.4, 0, 0, 6.29); ctx.fill(); ctx.restore();
     }
+  }
+}
+
+
+function drawHiddenPlace(ctx, world, h, ox, oy, time, discovered) {
+  const p = groundPoint(world, h.x + 0.5, h.y + 0.5, ox, oy);
+  ctx.fillStyle = 'rgba(40,70,35,0.25)';
+  ctx.beginPath(); ctx.ellipse(p.x, p.y + 4, 30, 11, 0, 0, 6.29); ctx.fill();
+  if (!discovered) {
+    // A faint sparkle hints something waits off the road.
+    const tw = 0.5 + Math.sin(time * 3 + h.x) * 0.5;
+    ctx.fillStyle = `rgba(255,233,176,${0.35 + tw * 0.5})`;
+    ctx.beginPath(); ctx.arc(p.x, p.y - 26 - tw * 6, 3.4, 0, 6.29); ctx.fill();
+  }
+  if (h.kind === 'stones') {
+    for (let i = 0; i < 5; i++) {
+      const a = i / 5 * 6.28, sx = p.x + Math.cos(a) * 24, sy = p.y + Math.sin(a) * 10;
+      ctx.fillStyle = i % 2 ? '#8d8780' : '#a49d95';
+      ctx.beginPath(); ctx.moveTo(sx - 7, sy); ctx.lineTo(sx - 4, sy - 30 - (i % 3) * 6);
+      ctx.lineTo(sx + 5, sy - 26 - (i % 3) * 6); ctx.lineTo(sx + 8, sy); ctx.closePath(); ctx.fill();
+    }
+  } else if (h.kind === 'shrine') {
+    ctx.fillStyle = '#b5654d'; ctx.fillRect(p.x - 16, p.y - 34, 32, 34);
+    ctx.fillStyle = '#7d3c4c';
+    ctx.beginPath(); ctx.moveTo(p.x - 24, p.y - 32); ctx.lineTo(p.x, p.y - 56); ctx.lineTo(p.x + 24, p.y - 32); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffd95e'; ctx.beginPath(); ctx.arc(p.x, p.y - 18, 6 + Math.sin(time * 4) * 1.4, 0, 6.29); ctx.fill();
+  } else if (h.kind === 'grove') {
+    for (const [dx, dy, r] of [[-20, -30, 20], [16, -38, 24], [0, -54, 18]]) {
+      ctx.fillStyle = '#6d4c2f'; ctx.fillRect(p.x + dx - 3, p.y + dy + 8, 6, 26);
+      ctx.fillStyle = '#3f8f49'; ctx.beginPath(); ctx.arc(p.x + dx, p.y + dy, r, 0, 6.29); ctx.fill();
+      ctx.fillStyle = '#ef6f9c';
+      for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.arc(p.x + dx + Math.sin(i * 2.2 + h.x) * r * 0.7, p.y + dy + Math.cos(i * 1.7) * r * 0.5, 2.6, 0, 6.29); ctx.fill(); }
+    }
+  } else if (h.kind === 'pond') {
+    ctx.fillStyle = '#3aa7c9';
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, 34, 15, 0, 0, 6.29); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, 22 + Math.sin(time * 2) * 3, 9, 0, 0, 6.29); ctx.stroke();
+    ctx.fillStyle = '#f6c6d9';
+    for (const dx of [-16, 8, 20]) { ctx.beginPath(); ctx.arc(p.x + dx, p.y - 3, 4.5, 0, 6.29); ctx.fill(); }
+  } else { // grotto
+    ctx.fillStyle = '#6d6875';
+    ctx.beginPath(); ctx.moveTo(p.x - 34, p.y + 4); ctx.lineTo(p.x - 18, p.y - 52);
+    ctx.lineTo(p.x + 20, p.y - 58); ctx.lineTo(p.x + 36, p.y + 4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#241f31';
+    ctx.beginPath(); ctx.ellipse(p.x, p.y - 16, 15, 20, 0, 0, 6.29); ctx.fill();
+    ctx.fillStyle = '#b8a9e8';
+    for (const dx of [-22, 24]) {
+      ctx.beginPath(); ctx.moveTo(p.x + dx, p.y); ctx.lineTo(p.x + dx + 5, p.y - 22); ctx.lineTo(p.x + dx + 10, p.y); ctx.closePath(); ctx.fill();
+    }
+  }
+  if (discovered) {
+    ctx.font = '600 11.5px Georgia, serif'; ctx.textAlign = 'center';
+    const w = ctx.measureText('✦ ' + h.name).width + 14;
+    ctx.fillStyle = 'rgba(58,44,84,0.72)';
+    roundRect(ctx, p.x - w / 2, p.y - 84, w, 19, 9); ctx.fill();
+    ctx.fillStyle = '#e8defc'; ctx.fillText('✦ ' + h.name, p.x, p.y - 71);
+  }
+}
+
+function drawLostParcel(ctx, world, state, ox, oy, time) {
+  const lp = state.lostParcel;
+  const p = groundPoint(world, lp.x, lp.y, ox, oy, 6 + Math.sin(time * 3.4) * 3);
+  const glow = ctx.createRadialGradient(p.x, p.y - 10, 2, p.x, p.y - 10, 34);
+  glow.addColorStop(0, 'rgba(126,217,87,0.5)'); glow.addColorStop(1, 'rgba(126,217,87,0)');
+  ctx.fillStyle = glow; ctx.fillRect(p.x - 34, p.y - 44, 68, 68);
+  ctx.fillStyle = '#c98a5a'; ctx.fillRect(p.x - 11, p.y - 20, 22, 17);
+  ctx.strokeStyle = '#8a3b12'; ctx.lineWidth = 2; ctx.strokeRect(p.x - 11, p.y - 20, 22, 17);
+  ctx.beginPath(); ctx.moveTo(p.x, p.y - 20); ctx.lineTo(p.x, p.y - 3); ctx.stroke();
+  ctx.fillStyle = '#2f7d4f'; ctx.font = 'bold 17px Georgia, serif'; ctx.textAlign = 'center';
+  ctx.fillText('!', p.x, p.y - 27);
+}
+
+function drawParticles(ctx, world, state, ox, oy) {
+  for (const p of state.particles || []) {
+    const gp = groundPoint(world, p.x, p.y, ox, oy, 10 + p.t * 16);
+    ctx.save(); ctx.globalAlpha = Math.max(0, 1 - p.t / p.life);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(gp.x, gp.y, p.r, 0, 6.29); ctx.fill();
+    ctx.restore();
   }
 }
 
@@ -490,18 +637,31 @@ export function drawFullMap(ctx, view, state) {
   }
   for (const lm of LANDMARKS) {
     const px = mx + lm.x * cell, py = my + lm.y * cell;
-    ctx.fillStyle = questTarget === lm.id ? '#ffd95e' : '#fff7e0';
+    const known = state.discovered.has(lm.id) || questTarget === lm.id;
+    ctx.fillStyle = questTarget === lm.id ? '#ffd95e' : known ? '#fff7e0' : 'rgba(160,150,130,0.9)';
     ctx.strokeStyle = '#5d3a1e'; ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.arc(px, py, questTarget === lm.id ? 8 : 5.5, 0, 6.29); ctx.fill(); ctx.stroke();
     ctx.font = '600 12.5px Georgia, serif'; ctx.textAlign = 'left';
+    const label = known ? lm.name : '? undiscovered';
     ctx.fillStyle = 'rgba(243,229,195,0.88)';
-    const w = ctx.measureText(lm.name).width + 8;
+    const w = ctx.measureText(label).width + 8;
     ctx.fillRect(px + 8, py - 9, w, 17);
-    ctx.fillStyle = '#4a2f16'; ctx.fillText(lm.name, px + 12, py + 4);
+    ctx.fillStyle = known ? '#4a2f16' : '#8a7a5c'; ctx.fillText(label, px + 12, py + 4);
+  }
+  for (const h of HIDDEN_PLACES) {
+    if (!state.discovered.has(h.id)) continue;
+    const px = mx + h.x * cell, py = my + h.y * cell;
+    ctx.fillStyle = '#7d5ba6'; ctx.font = 'bold 13px Georgia, serif'; ctx.textAlign = 'center';
+    ctx.fillText('✦', px, py + 4);
+    ctx.font = '600 11px Georgia, serif'; ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(243,229,195,0.88)';
+    const w = ctx.measureText(h.name).width + 8;
+    ctx.fillRect(px + 8, py - 8, w, 15);
+    ctx.fillStyle = '#4a2f16'; ctx.fillText(h.name, px + 12, py + 3);
   }
   const px = mx + player.x * cell, py = my + player.y * cell;
   ctx.fillStyle = '#e4572e'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.6;
   ctx.beginPath(); ctx.arc(px, py, 8, 0, 6.29); ctx.fill(); ctx.stroke();
   ctx.fillStyle = '#5d3a1e'; ctx.font = '600 14px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText('You are the red courier dot · the dashed line is your delivery route · press M to close', view.w / 2, my + size + 38);
+  ctx.fillText(`You are the red courier dot · ✦ hidden places found ${[...state.discovered].filter((id) => id.startsWith('h')).length}/12 · ? = undiscovered · M closes`, view.w / 2, my + size + 38);
 }

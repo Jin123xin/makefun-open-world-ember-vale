@@ -1,4 +1,5 @@
-// Ember Vale Courier: shared constants for the valley, its landmarks and its delivery route.
+// Ember Vale Courier — open-world postal RPG: shared constants for the valley, its
+// 8 landmarks, 12 hidden places, 8-chapter story, contract board, shop upgrades and ranks.
 export const WORLD_W = 110;
 export const WORLD_H = 110;
 export const TILE_W = 64;
@@ -17,21 +18,21 @@ export const LANDMARKS = [
 ];
 
 export const QUESTS = [
-  { from: 'post', to: 'windmill', item: 'a sack of golden flour', reward: 40,
+  { from: 'post', to: 'windmill', item: 'a sack of golden flour', reward: 40, kind: 'timed',
     text: 'Carry golden flour to Petal Windmill' },
-  { from: 'windmill', to: 'arch', item: 'a wind-chime of river glass', reward: 55,
+  { from: 'windmill', to: 'arch', item: 'a wind-chime of river glass', reward: 55, kind: 'fragile',
     text: 'Hang the river-glass chime at Sun Arch' },
-  { from: 'arch', to: 'falls', item: 'a sealed jar of sunlight', reward: 70,
+  { from: 'arch', to: 'falls', item: 'a sealed jar of sunlight', reward: 70, kind: 'scenic',
     text: 'Take the jar of sunlight to Mistfall' },
-  { from: 'falls', to: 'castle', item: 'a map of the old river road', reward: 90,
+  { from: 'falls', to: 'castle', item: 'a map of the old river road', reward: 90, kind: 'heavy',
     text: 'Deliver the river-road map to Thornwatch Keep' },
-  { from: 'castle', to: 'observatory', item: 'a brass star compass', reward: 110,
+  { from: 'castle', to: 'observatory', item: 'a brass star compass', reward: 110, kind: 'fragile',
     text: 'Bring the star compass to the Observatory' },
-  { from: 'observatory', to: 'lighthouse', item: 'a lens polished with moon sand', reward: 140,
+  { from: 'observatory', to: 'lighthouse', item: 'a lens polished with moon sand', reward: 140, kind: 'timed',
     text: 'Carry the moon-sand lens to Gullcry Lighthouse' },
-  { from: 'lighthouse', to: 'market', item: 'a crate of singing shells', reward: 160,
+  { from: 'lighthouse', to: 'market', item: 'a crate of singing shells', reward: 160, kind: 'heavy',
     text: 'Bring the singing shells to Bramble Market' },
-  { from: 'market', to: 'post', item: 'the Vale festival banner', reward: 220,
+  { from: 'market', to: 'post', item: 'the Vale festival banner', reward: 220, kind: 'scenic',
     text: 'Return the festival banner to Ember Post Office' },
 ];
 
@@ -43,4 +44,66 @@ export const NPC_LINES = [
   'Mind the river ford below the arch.',
   'The lighthouse keeper loves warm bread.',
   'Follow the dotted route, courier!',
+];
+
+
+// ---- v2 systems: discovery, economy, contracts, progression -----------------
+export const ZOOM = 1.18;
+
+// 12 hidden places: walk close to discover (+coins, +reputation, journal entry).
+export const HIDDEN_PLACES = [
+  { id: 'h1', name: 'Whispering Stone Circle', x: 14, y: 30, kind: 'stones' },
+  { id: 'h2', name: 'Old Ember Shrine', x: 38, y: 50, kind: 'shrine' },
+  { id: 'h3', name: 'Firefly Hollow', x: 66, y: 56, kind: 'grove' },
+  { id: 'h4', name: 'Sunken Bell Pond', x: 50, y: 88, kind: 'pond' },
+  { id: 'h5', name: 'Giant\'s Doorstep', x: 70, y: 12, kind: 'stones' },
+  { id: 'h6', name: 'Hermit\'s Tea Garden', x: 18, y: 84, kind: 'grove' },
+  { id: 'h7', name: 'Crystal Grotto Mouth', x: 96, y: 30, kind: 'grotto' },
+  { id: 'h8', name: 'Pirate Cache Cove', x: 100, y: 70, kind: 'pond' },
+  { id: 'h9', name: 'Singing Pine Stand', x: 34, y: 8, kind: 'grove' },
+  { id: 'h10', name: 'Ruined Toll Bridge', x: 60, y: 34, kind: 'stones' },
+  { id: 'h11', name: 'Moonmoth Meadow', x: 84, y: 60, kind: 'grove' },
+  { id: 'h12', name: 'First Courier\'s Grave', x: 26, y: 70, kind: 'shrine' },
+];
+
+// Shop (B at Ember Post Office or Bramble Market): coins finally buy power.
+export const UPGRADES = [
+  { id: 'horseshoes', name: 'Swift Horseshoes', cost: 120, desc: 'Pony cart +25% speed everywhere' },
+  { id: 'satchel', name: 'Big Satchel', cost: 100, desc: '+25% delivery rewards, heavy parcels no longer slow you' },
+  { id: 'magnet', name: 'Star Magnet', cost: 80, desc: 'Fallen stars fly to you from twice as far' },
+  { id: 'lantern', name: 'Ember Lantern', cost: 60, desc: 'Warm light at night, fireflies gather round' },
+  { id: 'boots', name: 'Trail Boots', cost: 90, desc: 'Walk +15%, sprint stamina drains half as fast' },
+  { id: 'cloak', name: 'Weather Cloak', cost: 70, desc: 'Rain and fog no longer slow your route' },
+];
+
+// Contract board (C at any landmark): pick 1 of 3 generated side contracts.
+export const CONTRACT_KINDS = {
+  timed: { label: '◷ Timed', desc: 'Beat the clock for a bonus' },
+  fragile: { label: '◇ Fragile', desc: 'Sprinting and rough ground crack it' },
+  heavy: { label: '▲ Heavy', desc: 'Slows you down, pays extra' },
+  scenic: { label: '✦ Scenic', desc: 'A calm run, discovery bonus on the way' },
+};
+export const CONTRACT_ITEMS = [
+  'a crate of dawn peaches', 'a letter sealed with blue wax', 'a clockwork songbird',
+  'a bundle of star charts', 'a pot of wild honey', 'a violin in a green case',
+  'a sack of river pearls', 'a wedding cake, three tiers', 'a bag of glowing seeds',
+  'a brass telescope', 'a quilt stitched with maps', 'a jar of bottled thunder',
+];
+
+export const RANKS = [
+  { at: 0, title: 'Apprentice Courier' }, { at: 60, title: 'Road Runner' },
+  { at: 140, title: 'Vale Postrider' }, { at: 260, title: 'Storm Courier' },
+  { at: 420, title: 'Legend of the Ember Road' },
+];
+
+// NPC dialogue follows your story stage, plus a hint toward undiscovered places.
+export const NPC_STAGE_LINES = [
+  ['First day on the road? The windmill road is kind.', 'Mind the ford below Sun Arch.'],
+  ['Heard the chime ring? The valley is waking up.', 'Stars gather where the grass is darkest.'],
+  ['Mistfall at dusk — stand still and listen.', 'The keep pays well for careful couriers.'],
+  ['The observatory folk watch more than stars.', 'Rain makes meadows slow. Roads, always roads.'],
+  ['A lens of moon sand! Careful with that one.', 'The lighthouse beam points home.'],
+  ['Singing shells fetch a price at Bramble Market.', 'Check the contract board, coin is coin.'],
+  ['The festival banner — the whole vale is waiting!', 'You have the look of a legend now.'],
+  ['Festival day! Best courier the vale ever had.', 'Contracts never end for the willing.'],
 ];
